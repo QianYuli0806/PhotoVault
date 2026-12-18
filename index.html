@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhotoVault — EXIF 摄影作品管理系统</title>
+  <link rel="stylesheet" href="style.css?v=2.2.1" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/exifr/dist/full.umd.js?v=20260822-exif1"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════
+     AUTH OVERLAY (登录 / 注册)
+═══════════════════════════════════════════ -->
+<div id="auth-overlay" class="overlay active">
+  <div class="auth-card">
+    <button type="button" class="auth-language-toggle" id="auth-language-toggle" onclick="toggleAuthLanguage()" aria-label="切换至 English">EN</button>
+    <div class="auth-logo">
+      <span class="logo-icon">&#128247;</span>
+      <h1>PhotoVault</h1>
+      <p class="logo-sub" data-i18n="authSubtitle">EXIF 摄影作品管理与展示系统</p>
+    </div>
+    <div class="auth-tabs">
+      <button class="auth-tab active" id="tab-login" onclick="switchAuthTab('login')" data-i18n="signIn">登录</button>
+      <button class="auth-tab" id="tab-register" onclick="switchAuthTab('register')" data-i18n="register">注册新用户</button>
+    </div>
+    
+    <!-- 登录表单 -->
+    <form id="login-form" class="auth-form" onsubmit="handleLogin(event)">
+      <div class="field">
+        <label data-i18n="username">用户名</label>
+        <input type="text" id="login-username" placeholder="请输入用户名" required />
+      </div>
+      <div class="field">
+        <label data-i18n="password">密码</label>
+        <div class="password-field-wrap">
+          <input type="password" id="login-password" placeholder="请输入密码" autocomplete="current-password" required />
+          <button type="button" class="password-visibility-toggle" id="login-password-toggle" onclick="toggleLoginPassword()" aria-controls="login-password" aria-label="显示密码" aria-pressed="false" title="显示密码">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+              <circle cx="12" cy="12" r="3" />
+              <path class="eye-slash" d="m3 3 18 18" />
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div id="login-error" class="form-error hidden"></div>
+      <button type="submit" class="btn-primary full" data-i18n="signInBtn">登 录</button>
+
+    </form>
+
+    <!-- 注册表单 -->
+    <form id="register-form" class="auth-form hidden" onsubmit="handleRegister(event)">
+      <div class="field">
+        <label><span data-i18n="username">用户名</span> <span class="req">*</span></label>
+        <input type="text" id="reg-username" placeholder="设置您的用户名" required onblur="validateRegistrationUsername()" />
+        <div id="reg-username-error" class="field-inline-error hidden"></div>
+      </div>
+      <div class="field">
+        <label><span data-i18n="password">密码</span> <span class="req">*</span></label>
+        <input type="password" id="reg-password" placeholder="至少 6 位字符" required minlength="6" />
+      </div>
+      <div class="field">
+        <label data-i18n="interestTags">摄影兴趣与题材标签</label>
+        <div class="tags-selector" id="interest-tags">
+          <span class="tag-option" onclick="toggleTag(this)" data-tag="人像" data-i18n="tagPortrait">人像</span>
+          <span class="tag-option" onclick="toggleTag(this)" data-tag="风光" data-i18n="tagLandscape">风光</span>
+          <span class="tag-option" onclick="toggleTag(this)" data-tag="街头" data-i18n="tagStreet">街头</span>
+          <span class="tag-option" onclick="toggleTag(this)" data-tag="野生动物" data-i18n="tagWildlife">野生动物</span>
+          <span class="tag-option" onclick="toggleTag(this)" data-tag="微距" data-i18n="tagMacro">微距</span>
+          <span class="tag-option" onclick="toggleTag(this)" data-tag="星空" data-i18n="tagAstro">星空</span>
+          <span class="tag-option" onclick="toggleTag(this)" data-tag="建筑" data-i18n="tagArchitecture">建筑</span>
+          <span class="tag-option" onclick="toggleTag(this)" data-tag="纪实" data-i18n="tagDocumentary">纪实</span>
+        </div>
+      </div>
+      <div id="reg-error" class="form-error hidden"></div>
+      <button type="submit" class="btn-primary full" data-i18n="createAccount">创建账号</button>
+    </form>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════
+     MAIN APP 界面
+═══════════════════════════════════════════ -->
+<div id="app" class="hidden">
+
+  <!-- 顶部导航 -->
+  <nav class="topnav">
+    <div class="nav-links">
+      <button class="nav-btn active" id="nav-gallery" onclick="showPage('gallery')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+        <span data-i18n="navGallery">画廊</span>
+      </button>
+      <button class="nav-btn" id="nav-map" onclick="showPage('map')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M20.5 3l-.16.03L15 5.1 9 3 3.36 4.9c-.21.07-.36.25-.36.48V20.5c0 .28.22.5.5.5l.16-.03L9 18.9l6 2.1 5.64-1.9c.21-.07.36-.25.36-.48V3.5c0-.28-.22-.5-.5-.5zM15 19l-6-2.11V5l6 2.11V19z"/></svg>
+        <span data-i18n="navMap">照片地图</span>
+      </button>
+      <button class="nav-btn" id="nav-upload" onclick="showPage('upload')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z"/></svg>
+        <span data-i18n="navUpload">发布照片</span>
+      </button>
+      <button class="nav-btn admin-only" id="nav-stats" onclick="showPage('stats')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z"/></svg>
+        <span data-i18n="navStats">数据统计</span>
+        <span class="nav-role-tag" data-i18n="adminOnlyTag">管理员</span>
+      </button>
+    </div>
+    <div class="nav-user">
+      <div class="user-avatar-wrap" onclick="toggleProfileMenu()">
+        <span class="user-avatar" id="user-avatar">P</span>
+        <div class="user-info-pill">
+          <span class="user-name" id="user-display-name">User</span>
+          <span class="user-role-badge" id="user-role-badge">摄影师</span>
+        </div>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style="opacity:0.6;"><path d="M7 10l5 5 5-5z"/></svg>
+      </div>
+      
+      <!-- 头像下拉菜单 -->
+      <div class="profile-menu hidden" id="profile-menu">
+        <div class="profile-info">
+          <div class="profile-menu-username-row">
+            <span class="profile-menu-username" id="profile-menu-username">User</span>
+            <span class="user-role-badge-menu" id="profile-menu-role">摄影师</span>
+          </div>
+          <div class="profile-tags" id="profile-tags-display"></div>
+        </div>
+        <div class="profile-menu-divider"></div>
+        <button class="profile-menu-item" onclick="openSettingsModal()">
+          <span class="menu-item-icon">⚙️</span>
+          <span data-i18n="settingsTitle">系统设置</span>
+        </button>
+        <button class="profile-menu-item logout" onclick="handleLogout()">
+          <span class="menu-item-icon">🚪</span>
+          <span data-i18n="signOut">退出登录</span>
+        </button>
+      </div>
+    </div>
+  </nav>
+
+  <!-- ═══════════════════════════════════════════
+       1. GALLERY 页面
+  ═══════════════════════════════════════════ -->
+  <div id="page-gallery" class="page active">
+    <div class="page-header">
+      <div>
+        <h2 data-i18n="galleryHeading">摄影作品画廊</h2>
+        <div class="gallery-tabs">
+          <button class="gallery-tab-btn active" id="gtab-published" onclick="switchGalleryTab('published')">
+            <span data-i18n="publishedTab">已发布作品</span> (<span id="gallery-pub-count">0</span>)
+          </button>
+          <button class="gallery-tab-btn" id="gtab-scheduled" onclick="switchGalleryTab('scheduled')">
+            ⏱️ <span data-i18n="scheduledTab">定时发布队列</span> (<span id="gallery-sched-count">0</span>)
+          </button>
+        </div>
+      </div>
+      <button class="btn-primary" onclick="showPage('upload')" data-i18n="newUploadBtn">+ 发布新作品</button>
+    </div>
+
+    <!-- 搜索与多维度筛选栏 -->
+    <div class="filter-bar">
+      <div class="search-wrap">
+        <span class="search-icon">🔍</span>
+        <input type="text" id="search-input" placeholder="模糊查询：输入标题、相机、参数、题材、作者或地点（多词以空格隔开）..." oninput="applyFilters()" />
+        <button type="button" class="btn-clear-search hidden" id="btn-clear-search" onclick="clearSearchInput()" title="清空搜索">✕</button>
+      </div>
+      <div class="search-meta-bar">
+        <span class="search-result-count" id="search-result-count"></span>
+      </div>
+      <div class="filters">
+        <select id="filter-category" onchange="applyFilters()"><option value="" data-i18n="allCategories">全部分类</option></select>
+        <select id="filter-aperture" onchange="applyFilters()"><option value="" data-i18n="allApertures">全部光圈</option></select>
+        <select id="filter-shutter" onchange="applyFilters()"><option value="" data-i18n="allShutters">全部快门</option></select>
+        <select id="filter-iso" onchange="applyFilters()"><option value="" data-i18n="allISO">全部 ISO</option></select>
+        <select id="filter-camera" onchange="applyFilters()"><option value="" data-i18n="allCameras">全部相机</option></select>
+        <button class="btn-ghost" onclick="clearFilters()" data-i18n="clearFilters">重置筛选</button>
+      </div>
+    </div>
+
+    <!-- 画廊网格 -->
+    <div id="gallery-grid" class="gallery-grid"></div>
+    <div id="gallery-empty" class="empty-state hidden">
+      <span class="empty-icon">&#128444;</span>
+      <h3 id="empty-title" data-i18n="emptyGalleryTitle">画廊暂无已发布照片</h3>
+      <p id="empty-sub" data-i18n="emptyGallerySub">上传并发布第一张摄影作品，或等待定时队列发布</p>
+      <button class="btn-primary" onclick="showPage('upload')" data-i18n="uploadNowBtn">立即发布照片</button>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════
+       1.5 PHOTO MAP 页面 (足迹地图)
+  ═══════════════════════════════════════════ -->
+  <div id="page-map" class="page">
+    <div class="page-header">
+      <div>
+        <h2 data-i18n="mapHeading">照片足迹地图</h2>
+        <p class="page-subtitle" data-i18n="mapSubtitle">根据图片 EXIF GPS 经纬度数据，在地图上直观展现拍摄地点与摄影足迹</p>
+      </div>
+      <div class="map-stats-summary">
+        <span class="map-badge" id="map-photo-count">📍 0 张照片已定位</span>
+        <button class="btn-secondary" onclick="resetMapView()" data-i18n="resetMapViewBtn">🌐 重置地图视角</button>
+      </div>
+    </div>
+
+    <div class="map-layout">
+      <!-- Leaflet 地图主视窗 -->
+      <div class="map-card">
+        <p id="map-resource-warning" class="field-hint hidden" role="status"></p>
+        <div id="photo-map" class="photo-map-container"></div>
+      </div>
+      <!-- 右侧：地图照片抽屉/列表 -->
+      <div class="map-sidebar-card">
+        <div class="map-sidebar-header">
+          <h3 data-i18n="mapSidebarTitle">📍 已定位照片</h3>
+          <span class="map-sidebar-subtitle" data-i18n="mapSidebarHint">点击卡片可快速飞跃至地图拍摄地</span>
+        </div>
+        <div id="map-photo-list" class="map-photo-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════
+       2. UPLOAD 发布页面 (大窗口 + 定时倒计时)
+  ═══════════════════════════════════════════ -->
+  <div id="page-upload" class="page">
+    <div class="page-header">
+      <div>
+        <h2 data-i18n="uploadHeading">发布摄影作品</h2>
+        <p class="page-subtitle" data-i18n="uploadSubtitle">支持最大 100MB 高清原图上传，自动解析 EXIF 拍摄参数，支持直接发布或定时倒计时发布</p>
+      </div>
+    </div>
+
+    <div class="upload-layout">
+      <!-- 左侧：超大上传窗口与 EXIF 预览 -->
+      <div class="upload-card">
+        <div class="section-title-row">
+          <h3 data-i18n="selectFileHeading">选择或拖拽图片文件</h3>
+          <span class="badge-size-limit" data-i18n="maxSizeLimit">最大支持 100 MB</span>
+        </div>
+
+        <div id="drop-zone" class="drop-zone hero-drop-zone" onclick="document.getElementById('file-input').click()" ondragover="handleDragOver(event)" ondrop="handleDrop(event)">
+          <input type="file" id="file-input" accept="image/jpeg,image/jpg,image/tiff,image/png,image/heic,image/webp" hidden onchange="handleFileSelect(event)" />
+          
+          <div id="drop-zone-content">
+            <span class="drop-icon">&#128248;</span>
+            <p class="drop-title" data-i18n="dropTitle">点击选择 或 将大图拖拽至此窗口</p>
+            <p class="drop-sub" data-i18n="dropSub">支持 JPEG / TIFF / PNG / HEIC / WebP 格式（最大 100MB）</p>
+            <span class="btn-secondary drop-browse-btn" data-i18n="browseLocalFile">浏览本地文件</span>
+          </div>
+
+          <div id="preview-container" class="preview-container hidden">
+            <img id="preview-img" class="preview-img" alt="Preview" />
+            <div class="preview-overlay-bar">
+              <span id="preview-file-info" class="preview-file-info">IMG_001.jpg (4.2 MB)</span>
+              <button type="button" class="btn-ghost-sm" onclick="event.stopPropagation(); resetImageSelection(); document.getElementById('file-input').click();" data-i18n="changeImage">更换图片</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="upload-error" class="form-error hidden"></div>
+        <div id="upload-validation" class="validation-msg hidden"></div>
+
+        <!-- 自动提取到的 EXIF 展示面板 -->
+        <div id="exif-preview" class="exif-preview hidden">
+          <div class="exif-header-row">
+            <h4>📷 <span data-i18n="autoExifTitle">自动提取的 EXIF 拍摄参数</span></h4>
+            <span class="badge-verified" data-i18n="verifiedBadge">✓ 已校验</span>
+          </div>
+          <div id="exif-grid" class="exif-grid"></div>
+        </div>
+      </div>
+
+      <!-- 右侧：作品信息表单 + 苹果时钟倒计时定时发布选择器 -->
+      <div class="upload-card">
+        <h3 data-i18n="photoDetailsHeading">作品信息与发布设置</h3>
+        
+        <form id="upload-form" onsubmit="handleUpload(event)">
+          <!-- 标题填写 -->
+          <div class="field">
+            <label><span data-i18n="photoTitleLabel">作品标题</span> <span class="req">*</span></label>
+            <input type="text" id="upload-title" placeholder="例如：川西高山银河拱桥" required />
+          </div>
+
+          <!-- 分类填写与选择 -->
+          <div class="field">
+            <label><span data-i18n="categoryLabel">作品分类 / 题材</span> <span class="req">*</span></label>
+            <div class="category-pills" id="category-pills">
+              <span class="cat-pill selected" onclick="selectCategory(this, '风光')" data-cat="风光" data-i18n="tagLandscape">风光</span>
+              <span class="cat-pill" onclick="selectCategory(this, '人像')" data-cat="人像" data-i18n="tagPortrait">人像</span>
+              <span class="cat-pill" onclick="selectCategory(this, '街头')" data-cat="街头" data-i18n="tagStreet">街头</span>
+              <span class="cat-pill" onclick="selectCategory(this, '星空')" data-cat="星空" data-i18n="tagAstro">星空</span>
+              <span class="cat-pill" onclick="selectCategory(this, '野生动物')" data-cat="野生动物" data-i18n="tagWildlife">野生动物</span>
+              <span class="cat-pill" onclick="selectCategory(this, '微距')" data-cat="微距" data-i18n="tagMacro">微距</span>
+              <span class="cat-pill" onclick="selectCategory(this, '建筑')" data-cat="建筑" data-i18n="tagArchitecture">建筑</span>
+              <span class="cat-pill" onclick="selectCategory(this, '纪实')" data-cat="纪实" data-i18n="tagDocumentary">纪实</span>
+              <span class="cat-pill" onclick="selectCategory(this, '其它')" data-cat="其它" data-i18n="tagOther">其它</span>
+            </div>
+            <input type="text" id="upload-category" value="风光" placeholder="输入或点击上方选择分类" oninput="delete this.dataset.categoryCanonical" required style="margin-top:6px;" />
+          </div>
+
+          <!-- 描述填写 -->
+          <div class="field">
+            <label data-i18n="descLabel">拍摄故事 / 描述</label>
+            <textarea id="upload-desc" placeholder="记录拍摄时的光线、地点与心境..." rows="2"></textarea>
+          </div>
+
+          <!-- 标签填写 -->
+          <div class="field">
+            <label data-i18n="tagsLabel">自定义标签 (以逗号分隔)</label>
+            <input type="text" id="upload-tags" placeholder="例如：长曝光, 索尼GM, 8K" />
+          </div>
+
+          <!-- ══════ 发布方式：直接上传 OR 定时上传 ══════ -->
+          <div class="field publish-mode-field">
+            <label data-i18n="publishModeLabel">发布方式</label>
+            <div class="publish-mode-selector">
+              <label class="mode-option">
+                <input type="radio" name="publishMode" value="direct" checked onchange="togglePublishMode('direct')">
+                <span class="mode-box">
+                  <span class="mode-icon">⚡</span>
+                  <span class="mode-title" data-i18n="directUploadTitle">直接上传</span>
+                  <span class="mode-desc" data-i18n="directUploadDesc">立即发布至画廊</span>
+                </span>
+              </label>
+              <label class="mode-option">
+                <input type="radio" name="publishMode" value="scheduled" onchange="togglePublishMode('scheduled')">
+                <span class="mode-box">
+                  <span class="mode-icon">⏱️</span>
+                  <span class="mode-title" data-i18n="scheduledUploadTitle">定时上传</span>
+                  <span class="mode-desc" data-i18n="scheduledUploadDesc">倒计时后自动发布</span>
+                </span>
+              </label>
+              <label class="mode-option">
+                <input type="radio" name="publishMode" value="datetime" onchange="togglePublishMode('datetime')">
+                <span class="mode-box">
+                  <span class="mode-icon">📅</span>
+                  <span class="mode-title" data-i18n="datePublishTitle">指定日期时间</span>
+                  <span class="mode-desc" data-i18n="datePublishDesc">在选定时刻自动发布</span>
+                </span>
+              </label>
+            </div>
+          </div>
+
+          <div id="date-publish-box" class="field hidden">
+            <label for="publish-datetime" data-i18n="datePublishLabel">发布时间（本地时间）</label>
+            <input type="datetime-local" id="publish-datetime" step="1" />
+            <p id="publish-timezone" class="field-hint"></p>
+          </div>
+
+          <!-- ══════ 苹果原生时钟倒计时滚轮时间选择器 ══════ -->
+          <div id="ios-timer-picker-box" class="ios-timer-picker-box hidden">
+            <div class="timer-header">
+              <span class="timer-title" data-i18n="timerPickerTitle">⏱️ 倒计时发布设置</span>
+              <span id="target-publish-preview" class="target-publish-preview">将在 00时15分00秒 后发布</span>
+            </div>
+
+            <!-- 快捷预设按钮 -->
+            <div class="timer-presets">
+              <button type="button" class="btn-preset" onclick="setTimerPreset(0, 1, 0)" data-i18n="preset1m">1分钟测试</button>
+              <button type="button" class="btn-preset" onclick="setTimerPreset(0, 5, 0)" data-i18n="preset5m">5分钟</button>
+              <button type="button" class="btn-preset active" onclick="setTimerPreset(0, 15, 0)" data-i18n="preset15m">15分钟</button>
+              <button type="button" class="btn-preset" onclick="setTimerPreset(0, 30, 0)" data-i18n="preset30m">30分钟</button>
+              <button type="button" class="btn-preset" onclick="setTimerPreset(1, 0, 0)" data-i18n="preset1h">1小时</button>
+              <button type="button" class="btn-preset" onclick="setTimerPreset(2, 0, 0)" data-i18n="preset2h">2小时</button>
+              <button type="button" class="btn-preset" onclick="setTimerPreset(24, 0, 0)" data-i18n="preset1d">1天</button>
+            </div>
+
+            <!-- iOS 风格三滚轮选择器 -->
+            <div class="ios-wheel-container">
+              <!-- 高亮指示条 -->
+              <div class="wheel-highlight-bar"></div>
+
+              <!-- 小时滚轮 -->
+              <div class="wheel-column" id="wheel-hours" onscroll="handleWheelScroll('hours')">
+                <div class="wheel-spacer"></div>
+                <div class="wheel-list" id="list-hours"></div>
+                <div class="wheel-spacer"></div>
+                <span class="wheel-unit" data-i18n="unitHours">小时</span>
+              </div>
+
+              <!-- 分钟滚轮 -->
+              <div class="wheel-column" id="wheel-minutes" onscroll="handleWheelScroll('minutes')">
+                <div class="wheel-spacer"></div>
+                <div class="wheel-list" id="list-minutes"></div>
+                <div class="wheel-spacer"></div>
+                <span class="wheel-unit" data-i18n="unitMinutes">分钟</span>
+              </div>
+
+              <!-- 秒钟滚轮 -->
+              <div class="wheel-column" id="wheel-seconds" onscroll="handleWheelScroll('seconds')">
+                <div class="wheel-spacer"></div>
+                <div class="wheel-list" id="list-seconds"></div>
+                <div class="wheel-spacer"></div>
+                <span class="wheel-unit" data-i18n="unitSeconds">秒</span>
+              </div>
+            </div>
+
+            <div class="timer-info-footer">
+              <span id="calculated-eta">预计发布时间：计算中...</span>
+            </div>
+          </div>
+
+          <!-- EXIF 手动微调 / 覆盖 / 补充 (可选) -->
+          <div class="field">
+            <label data-i18n="exifOverrideLabel">EXIF 参数与拍摄地校准（可选，支持手动录入）</label>
+            <div class="exif-overrides">
+              <input type="text" id="ov-camera" placeholder="相机型号，例如 Sony A7M4" />
+              <input type="text" id="ov-aperture" placeholder="光圈，例如 f/1.4" />
+              <input type="text" id="ov-shutter" placeholder="快门，例如 1/500 秒" />
+              <input type="text" id="ov-iso" placeholder="ISO，例如 100" />
+              <input type="text" id="ov-focal" placeholder="焦距，例如 50mm" />
+              <input type="text" id="ov-date" placeholder="拍摄日期，例如 2026-12-11" />
+              <input type="text" id="ov-lens" placeholder="镜头型号（可选）" />
+              <input type="text" id="ov-location" placeholder="拍摄地点，例如 上海 外滩" />
+              <input type="text" id="ov-lat" placeholder="纬度 Latitude，例如 31.2304" />
+              <input type="text" id="ov-lon" placeholder="经度 Longitude，例如 121.4737" />
+            </div>
+            <p class="field-hint" data-i18n="noExifUploadHint">💡 提示：若图片无 EXIF，系统仍允许正常发布，您亦可在此手动补充拍摄参数或地点。</p>
+          </div>
+
+          <!-- 提交按钮 -->
+          <button type="submit" class="btn-primary full btn-upload-submit" id="upload-btn" disabled>
+            <span id="upload-btn-text" data-i18n="submitUploadBtn">确认发布作品</span>
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════
+       3. STATISTICS 统计页面 (管理员专属)
+  ═══════════════════════════════════════════ -->
+  <div id="page-stats" class="page admin-only">
+    <div class="page-header">
+      <div>
+        <h2>👑 <span data-i18n="statsHeading">全站数据统计仪表盘</span> <span class="nav-role-tag" data-i18n="adminOnlyBadge">管理员专属</span></h2>
+        <p class="page-subtitle" data-i18n="statsSubtitle">全库摄影参数深度分析与可视化图表（仅网站管理人员可查阅）</p>
+      </div>
+    </div>
+
+    <div class="stats-summary-row">
+      <div class="stat-card">
+        <div class="stat-num" id="st-total">0</div>
+        <div class="stat-label" data-i18n="stTotalUploads">总作品数量</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-num" id="st-cameras">0</div>
+        <div class="stat-label" data-i18n="stCamerasCount">使用相机型号数</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-num" id="st-common-iso">—</div>
+        <div class="stat-label" data-i18n="stCommonISO">最常用感光度</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-num" id="st-common-aperture">—</div>
+        <div class="stat-label" data-i18n="stCommonAperture">最常用光圈</div>
+      </div>
+    </div>
+
+    <div class="charts-grid">
+      <div class="chart-card">
+        <h3 data-i18n="chartCameraTitle">高频相机型号分布</h3>
+        <canvas id="chart-cameras"></canvas>
+      </div>
+      <div class="chart-card">
+        <h3 data-i18n="chartCategoryTitle">题材分类分布</h3>
+        <canvas id="chart-category"></canvas>
+      </div>
+      <div class="chart-card">
+        <h3 data-i18n="chartISOTitle">ISO 感光度分布</h3>
+        <canvas id="chart-iso"></canvas>
+      </div>
+      <div class="chart-card">
+        <h3 data-i18n="chartApertureTitle">常用拍摄光圈分布</h3>
+        <canvas id="chart-aperture"></canvas>
+      </div>
+      <div class="chart-card">
+        <h3 data-i18n="chartShutterTitle">快门速度分布</h3>
+        <canvas id="chart-shutter"></canvas>
+      </div>
+    </div>
+  </div>
+
+</div><!-- end #app -->
+
+<!-- ═══════════════════════════════════════════
+     MACBOOK SYSTEM SETTINGS MODAL (系统设置)
+═══════════════════════════════════════════ -->
+<div id="settings-modal" class="modal-overlay hidden" onclick="closeSettingsModalEvent(event)">
+  <div class="macos-settings-window" id="macos-settings-window" onclick="event.stopPropagation()">
+    
+    <!-- macOS 窗口顶部控制条 -->
+    <div class="macos-titlebar">
+      <div class="macos-traffic-lights">
+        <span class="traffic-dot close" onclick="closeSettingsModal()" title="Close"></span>
+        <span class="traffic-dot minimize" title="Minimize"></span>
+        <span class="traffic-dot zoom" title="Zoom"></span>
+      </div>
+      <div class="macos-window-title" data-i18n="settingsTitle">系统设置</div>
+      <div class="macos-search-box">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0016 9.5 6.5 6.5 0 109.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+        <span data-i18n="settingsSearchPlaceholder">搜索设置...</span>
+      </div>
+    </div>
+
+    <!-- macOS 两栏主体布局 -->
+    <div class="macos-settings-body">
+      <!-- 左侧大菜单 (Sidebar) -->
+      <aside class="macos-sidebar">
+        <!-- 用户 Apple ID 风格卡片 -->
+        <div class="macos-user-card">
+          <div class="macos-user-avatar" id="settings-avatar">P</div>
+          <div class="macos-user-info">
+            <div class="macos-user-name" id="settings-username">PeterQian</div>
+            <div class="macos-user-sub" id="settings-user-role" data-i18n="accountRoleBadge">PhotoVault 管理员</div>
+          </div>
+        </div>
+
+        <div class="macos-nav-list">
+          <button class="macos-nav-item active" id="snav-language" onclick="switchSettingsTab('language')">
+            <span class="macos-nav-icon icon-globe">🌐</span>
+            <span class="macos-nav-label" data-i18n="tabLanguage">语言与地区</span>
+          </button>
+          <button class="macos-nav-item" id="snav-appearance" onclick="switchSettingsTab('appearance')">
+            <span class="macos-nav-icon icon-appearance">🎨</span>
+            <span class="macos-nav-label" data-i18n="tabAppearance">外观主题</span>
+          </button>
+          <button class="macos-nav-item" id="snav-profile" onclick="switchSettingsTab('profile')">
+            <span class="macos-nav-icon icon-user">👤</span>
+            <span class="macos-nav-label" data-i18n="tabProfile">个人资料与题材</span>
+          </button>
+          <button class="macos-nav-item admin-only" id="snav-connection" onclick="switchSettingsTab('connection')">
+            <span aria-hidden="true">🔌</span>
+            <span data-i18n="connectionSettingsTitle">连接状态</span>
+          </button>
+          <button class="macos-nav-item admin-only developer-only" id="snav-storage" onclick="switchSettingsTab('storage')">
+            <span class="macos-nav-icon icon-storage">💾</span>
+            <span class="macos-nav-label" data-i18n="tabStorage">数据存储管理</span>
+          </button>
+          <button class="macos-nav-item" id="snav-about" onclick="switchSettingsTab('about')">
+            <span class="macos-nav-icon icon-about">ℹ️</span>
+            <span class="macos-nav-label" data-i18n="tabAbout">关于系统</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- 右侧具体内容面板 (Content Detail Pane) -->
+      <main class="macos-content-pane">
+        
+        <!-- ── 1. 语言与地区设置 ── -->
+        <div id="stab-language" class="settings-tab-pane active">
+          <div class="macos-pane-header">
+            <h3 data-i18n="langSectionTitle">语言与地区</h3>
+            <p data-i18n="langSectionSub">选择 PhotoVault EXIF 管理系统的首选显示语言</p>
+          </div>
+
+          <div class="macos-group-box">
+            <div class="macos-group-title" data-i18n="preferredLang">首选语言</div>
+            
+            <div class="macos-radio-row" onclick="changeLanguage('zh')">
+              <div class="macos-radio-left">
+                <span class="flag-icon">🇨🇳</span>
+                <div>
+                  <div class="lang-title" data-i18n="langChineseTitle">简体中文</div>
+                  <div class="lang-sub" data-i18n="langChineseSub">中文（中国大陆）</div>
+                </div>
+              </div>
+              <input type="radio" name="systemLanguage" id="lang-zh" value="zh" checked onchange="changeLanguage('zh')" />
+            </div>
+
+            <div class="macos-row-divider"></div>
+
+            <div class="macos-radio-row" onclick="changeLanguage('en')">
+              <div class="macos-radio-left">
+                <span class="flag-icon">🇺🇸</span>
+                <div>
+                  <div class="lang-title" data-i18n="langEnglishTitle">English</div>
+                  <div class="lang-sub" data-i18n="langEnglishSub">国际英语</div>
+                </div>
+              </div>
+              <input type="radio" name="systemLanguage" id="lang-en" value="en" onchange="changeLanguage('en')" />
+            </div>
+          </div>
+
+          <div class="macos-hint-box">
+            <span>💡</span>
+            <span data-i18n="langHint">切换语言后，所有菜单、表单、提示信息、EXIF 标签及图表将即时完成双语无缝切换。</span>
+          </div>
+        </div>
+
+        <!-- ── 2. 外观主题设置 ── -->
+        <div id="stab-appearance" class="settings-tab-pane">
+          <div class="macos-pane-header">
+            <h3 data-i18n="appearanceSectionTitle">外观主题</h3>
+            <p data-i18n="appearanceSectionSub">选择 PhotoVault 的界面主题与系统跟随方式</p>
+          </div>
+
+          <div class="macos-group-box">
+            <div class="macos-group-title" data-i18n="tabAppearance">外观主题</div>
+
+            <div class="macos-radio-row" onclick="setThemePreference('dark')">
+              <div class="macos-radio-left">
+                <span class="flag-icon">🌙</span>
+                <div>
+                  <div class="lang-title" data-i18n="themeDark">深色模式</div>
+                  <div class="lang-sub" data-i18n="themeDarkDesc">使用黑色背景，适合低光环境</div>
+                </div>
+              </div>
+              <input type="radio" name="systemTheme" id="theme-dark" value="dark" onchange="setThemePreference('dark')" />
+            </div>
+
+            <div class="macos-row-divider"></div>
+
+            <div class="macos-radio-row" onclick="setThemePreference('light')">
+              <div class="macos-radio-left">
+                <span class="flag-icon">☀️</span>
+                <div>
+                  <div class="lang-title" data-i18n="themeLight">浅色模式</div>
+                  <div class="lang-sub" data-i18n="themeLightDesc">使用纯白背景，适合明亮环境</div>
+                </div>
+              </div>
+              <input type="radio" name="systemTheme" id="theme-light" value="light" onchange="setThemePreference('light')" />
+            </div>
+
+            <div class="macos-row-divider"></div>
+
+            <div class="macos-radio-row" onclick="setThemePreference('system')">
+              <div class="macos-radio-left">
+                <span class="flag-icon">🖥️</span>
+                <div>
+                  <div class="lang-title" data-i18n="themeSystem">跟随系统</div>
+                  <div class="lang-sub" data-i18n="themeSystemDesc">自动匹配 macOS 或 Windows 的系统主题</div>
+                </div>
+              </div>
+              <input type="radio" name="systemTheme" id="theme-system" value="system" onchange="setThemePreference('system')" />
+            </div>
+          </div>
+        </div>
+
+        <!-- ── 3. 个人资料与偏好设置 ── -->
+        <div id="stab-profile" class="settings-tab-pane">
+          <div class="macos-pane-header">
+            <h3 data-i18n="profileSectionTitle">个人资料与偏好</h3>
+            <p data-i18n="profileSectionSub">管理您的摄影师账号与感兴趣的拍摄题材标签</p>
+          </div>
+
+          <div class="macos-group-box">
+            <div class="macos-field-row">
+              <label data-i18n="username">用户名</label>
+              <input type="text" id="set-username" readonly class="readonly-input" />
+            </div>
+          </div>
+
+          <div class="macos-group-box" style="margin-top:16px;">
+            <div class="macos-group-title" data-i18n="interestTags">摄影兴趣与题材标签</div>
+            <div class="tags-selector" id="settings-tags" style="margin-top:10px;">
+              <span class="tag-option" onclick="toggleTag(this)" data-tag="人像" data-i18n="tagPortrait">人像</span>
+              <span class="tag-option" onclick="toggleTag(this)" data-tag="风光" data-i18n="tagLandscape">风光</span>
+              <span class="tag-option" onclick="toggleTag(this)" data-tag="街头" data-i18n="tagStreet">街头</span>
+              <span class="tag-option" onclick="toggleTag(this)" data-tag="野生动物" data-i18n="tagWildlife">野生动物</span>
+              <span class="tag-option" onclick="toggleTag(this)" data-tag="微距" data-i18n="tagMacro">微距</span>
+              <span class="tag-option" onclick="toggleTag(this)" data-tag="星空" data-i18n="tagAstro">星空</span>
+              <span class="tag-option" onclick="toggleTag(this)" data-tag="建筑" data-i18n="tagArchitecture">建筑</span>
+              <span class="tag-option" onclick="toggleTag(this)" data-tag="纪实" data-i18n="tagDocumentary">纪实</span>
+            </div>
+          </div>
+
+          <div style="margin-top:18px; display:flex; justify-content:flex-end;">
+            <button class="btn-primary" onclick="saveSettingsProfile()" data-i18n="saveSettingsBtn">保存个人偏好</button>
+          </div>
+        </div>
+
+        <div id="stab-connection" class="settings-tab-pane admin-only">
+          <div class="macos-pane-header">
+            <h3 data-i18n="connectionSettingsTitle">连接状态</h3>
+            <p data-i18n="connectionSettingsDescription">查看本地服务连接和当前数据目录</p>
+          </div>
+          <div class="macos-group-box">
+            <div class="macos-info-row">
+              <span class="info-label" data-i18n="connectionStatusLabel">本地服务</span>
+              <span id="connection-status-value" class="info-val" role="status" aria-live="polite">正在检查连接</span>
+            </div>
+            <div class="macos-row-divider"></div>
+            <div class="macos-info-row">
+              <span class="info-label" data-i18n="connectionDataDirectory">数据目录</span>
+              <code id="connection-data-path" class="info-val">—</code>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── 4. 数据存储管理 ── -->
+        <div id="stab-storage" class="settings-tab-pane admin-only developer-only">
+          <div class="macos-pane-header">
+            <h3 data-i18n="storageSectionTitle">数据存储与后台管理</h3>
+            <p data-i18n="storageSectionSub">查看本地 SQLite 数据库与 JSON 明文文件存储位置</p>
+          </div>
+
+          <div class="macos-group-box">
+            <div class="macos-info-row">
+              <span class="info-label" data-i18n="storagePathLabel">本地存储根目录</span>
+              <code class="info-val">/Users/peter-qian/Desktop/CSIA/project_web/</code>
+            </div>
+            <div class="macos-row-divider"></div>
+            <div class="macos-info-row">
+              <span class="info-label" data-i18n="dbStatusLabel">SQLite 数据库状态</span>
+              <span class="info-val text-success" data-i18n="dbActiveStatus">🟢 photovault.db（运行中）</span>
+            </div>
+            <div class="macos-row-divider"></div>
+            <div class="macos-info-row">
+              <span class="info-label" data-i18n="jsonSyncLabel">明文数据同步</span>
+              <span class="info-val text-success" data-i18n="jsonSyncStatus">✓ data/users.json 与 data/photos.json</span>
+            </div>
+            <div class="macos-row-divider"></div>
+            <div class="macos-info-row">
+              <span class="info-label" data-i18n="uploadsDirLabel">原图存储目录</span>
+              <code class="info-val">project_web/uploads/</code>
+            </div>
+          </div>
+
+          <div class="macos-group-box" style="margin-top:16px;">
+            <div class="macos-group-title" data-i18n="dataExportTitle">数据导出与维护</div>
+            <div style="display:flex; gap:10px; margin-top:10px;">
+              <button class="btn-secondary" onclick="exportDataJson('photos')" data-i18n="exportPhotosBtn">📥 导出 photos.json</button>
+              <button class="btn-secondary" onclick="exportDataJson('users')" data-i18n="exportUsersBtn">📥 导出 users.json</button>
+            </div>
+          </div>
+
+          <div class="macos-group-box admin-only developer-only" style="margin-top:16px;">
+            <div class="macos-group-title" data-i18n="diagnosticsTitle">程序诊断日志</div>
+            <p class="diagnostics-desc" data-i18n="diagnosticsDesc">生成包含前端错误、接口状态和服务器记录的排查日志</p>
+            <div class="diagnostics-actions">
+              <button class="btn-secondary" onclick="generateDiagnosticLog()" data-i18n="generateLogBtn">生成日志</button>
+              <button class="btn-secondary" onclick="copyDiagnosticLog()" data-i18n="copyLogBtn">复制日志</button>
+              <button class="btn-secondary" onclick="downloadDiagnosticLog()" data-i18n="downloadLogBtn">下载日志</button>
+            </div>
+            <textarea id="diagnostic-log-output" class="diagnostic-log-output" readonly placeholder="点击“生成日志”查看诊断内容"></textarea>
+            <p class="diagnostics-privacy-hint" data-i18n="diagnosticsPrivacyHint">日志会自动隐藏密码、图片内容和敏感隐私字段。</p>
+          </div>
+        </div>
+
+        <!-- ── 5. 关于系统 ── -->
+        <div id="stab-about" class="settings-tab-pane">
+          <div class="macos-pane-header">
+            <h3 data-i18n="aboutSectionTitle">关于 PhotoVault</h3>
+            <p data-i18n="aboutSubtitle">IB 计算机科学 IA —— 摄影 EXIF 管理系统</p>
+          </div>
+
+          <div class="macos-group-box">
+            <div class="macos-info-row">
+              <span class="info-label" data-i18n="versionLabel">系统版本</span>
+              <span class="info-val" data-i18n="versionValue">v2.2.1（正式版本）</span>
+            </div>
+            <div class="macos-row-divider"></div>
+            <div class="macos-info-row developer-version-row admin-only">
+              <div class="developer-version-copy">
+                <span class="info-label" data-i18n="developerVersionLabel">开发者版本</span>
+                <span class="developer-version-desc" data-i18n="developerVersionDesc">开启开发者功能与调试模式</span>
+              </div>
+              <label class="ios-switch">
+                <input type="checkbox" id="developer-version-toggle" onchange="setDeveloperMode(this.checked)" aria-label="开发者版本" />
+                <span class="ios-switch-track"></span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+      </main>
+    </div>
+
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════
+     PHOTO DETAIL MODAL 详情弹窗
+═══════════════════════════════════════════ -->
+<div id="photo-modal" class="modal-overlay hidden" onclick="closeModal(event)">
+  <div class="modal-card" id="modal-card">
+    <button class="modal-close" onclick="closePhotoModal()">✕</button>
+    <div class="modal-body">
+      <div class="modal-img-wrap">
+        <img id="modal-img" src="" alt="" />
+      </div>
+      <div class="modal-info">
+        <div class="modal-header-row">
+          <div>
+            <div class="modal-title-wrap">
+              <h2 id="modal-title"></h2>
+              <span id="modal-status-badge" class="badge-status"></span>
+            </div>
+            <p class="modal-meta" id="modal-meta"></p>
+            <div id="modal-location-row" class="modal-location-row hidden">
+              <span class="location-pin-icon">📍</span>
+              <span id="modal-location-text"></span>
+              <button type="button" class="btn-locate-map" id="btn-locate-map" onclick="jumpToPhotoOnMap()" data-i18n="viewOnMapBtn">在地图中定位</button>
+            </div>
+          </div>
+          <div class="modal-actions" id="modal-actions">
+            <button class="btn-secondary" id="modal-publish-now-btn" onclick="publishScheduledNow()" style="display:none;" data-i18n="publishNowBtnAction">⚡ 立即发布</button>
+            <button class="btn-secondary" id="modal-edit-btn" onclick="openEditModal()" data-i18n="editBtn">✏️ 编辑</button>
+            <button class="btn-danger" id="modal-delete-btn" onclick="deleteCurrentPhoto()" data-i18n="deleteBtn">🗑️ 删除</button>
+          </div>
+        </div>
+        <div id="modal-countdown-box" class="modal-countdown-box hidden">
+          ⏱️ <b data-i18n="modalCountdownLabel">定时发布倒计时：</b><span id="modal-countdown-timer">00:00:00</span>
+        </div>
+        <p id="modal-desc" class="modal-desc"></p>
+        <div class="modal-tags" id="modal-tags"></div>
+        <h4 class="exif-section-title" data-i18n="modalExifTitle">EXIF 拍摄技术参数</h4>
+        <div id="modal-exif" class="modal-exif-grid"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════
+     EDIT MODAL 编辑弹窗
+═══════════════════════════════════════════ -->
+<div id="edit-modal" class="modal-overlay hidden" onclick="closeEditEvent(event)">
+  <div class="modal-card edit-modal-card">
+    <button class="modal-close" onclick="closeEditModal()">✕</button>
+    <h2 data-i18n="editModalTitle">编辑作品信息与参数</h2>
+    <form onsubmit="handleEdit(event)">
+      <div class="field">
+        <label data-i18n="photoTitleLabel">作品标题</label>
+        <input type="text" id="edit-title" required />
+      </div>
+      <div class="field">
+        <label data-i18n="categoryLabel">作品分类</label>
+        <input type="text" id="edit-category" required />
+      </div>
+      <div class="field">
+        <label data-i18n="descLabel">描述</label>
+        <textarea id="edit-desc" rows="3"></textarea>
+      </div>
+      <div class="field">
+        <label data-i18n="tagsLabel">标签 (逗号分隔)</label>
+        <input type="text" id="edit-tags" />
+      </div>
+      <div class="field">
+        <label data-i18n="exifOverrideLabel">EXIF 参数调整</label>
+        <div class="exif-overrides">
+          <input type="text" id="edit-camera" placeholder="相机型号" />
+          <input type="text" id="edit-aperture" placeholder="光圈" />
+          <input type="text" id="edit-shutter" placeholder="快门速度" />
+          <input type="text" id="edit-iso" placeholder="ISO" />
+          <input type="text" id="edit-focal" placeholder="焦距，例如 50mm" />
+          <input type="text" id="edit-date" placeholder="拍摄日期，例如 2026-12-11" />
+          <input type="text" id="edit-lens" placeholder="镜头型号（可选）" />
+          <input type="text" id="edit-location" placeholder="拍摄地点，例如 上海 外滩" />
+          <input type="text" id="edit-lat" placeholder="纬度 Latitude" />
+          <input type="text" id="edit-lon" placeholder="经度 Longitude" />
+        </div>
+      </div>
+      <div class="modal-form-actions">
+        <button type="button" class="btn-secondary" onclick="closeEditModal()" data-i18n="cancelBtn">取消</button>
+        <button type="submit" class="btn-primary" data-i18n="saveChangesBtn">保存修改</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+<script src="app.js?v=2.2.1"></script>
+</body>
+</html>
